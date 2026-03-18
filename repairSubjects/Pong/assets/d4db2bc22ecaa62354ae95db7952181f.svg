@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1" width="480" height="360" viewBox="0,0,480,360">
+  <defs>
+    <radialGradient id="grad_1" cx="29.7275" cy="13.1396" r="38.5299" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFF99" />
+      <stop offset="1" stop-color="#FF9400" />
+    </radialGradient>
+  </defs>
+  
+  <g id="ID0.6925962381064892">
+    <path id="ID0.658497525844723" fill="url(#grad_1)" d="M 22.500 0 C 28.708 0 34.333 2.521 38.406 6.594 C 42.479 10.667 45 16.292 45 22.500 C 45 28.708 42.479 34.333 38.406 38.406 C 34.333 42.479 28.708 45 22.500 45 C 16.292 45 10.667 42.479 6.594 38.406 C 2.521 34.333 0 28.708 0 22.500 C 0 16.292 2.521 10.667 6.594 6.594 C 10.667 2.521 16.292 0 22.500 0 Z " stroke-width="1" />
+  </g>
+</svg>
