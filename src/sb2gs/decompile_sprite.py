@@ -69,7 +69,8 @@ DEFAULT_DIRECTION = 90
 
 
 def decompile_sprite_properties(ctx: Ctx) -> None:
-    ctx.iprintln("set_layer_order ", syntax.number(ctx.layer_order), ";")
+    # Goboscript currently does not support setting layer order directly.
+    # To keep the output valid for compilation, we omit it.
     if not ctx.visible:
         ctx.iprintln("hide;")
     if ctx.x != DEFAULT_X:
