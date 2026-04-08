@@ -8,3 +8,9 @@ wheels/
 .pytest_cache/
 *.sb3
 playground/
+ENHANCEMENT_GUIDE.md
+ENHANCEMENT_GUIDE.py
+debug_log.txt
+processing_log.txt
+output/
+gsToLLM/
