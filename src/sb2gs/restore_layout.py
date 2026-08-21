@@ -17,7 +17,7 @@ def _read_metadata(project: Path) -> dict[str, object]:
         raise FileNotFoundError(f"layout metadata not found: {path}")
     with path.open(encoding="utf-8") as file:
         data = json.load(file)
-    if data.get("format") not in {1, 2, 3, 4, 5}:
+    if data.get("format") not in {1, 2, 3, 4, 5, 6}:
         raise ValueError("unsupported sb3 layout metadata format")
     return data
 
@@ -74,11 +74,11 @@ def _script_fingerprint(block_id: str, blocks: dict[str, object]) -> object:
     }
 
 
-def _restore_script_layout(target: dict[str, object], saved: dict[str, object]) -> int:
+def _restore_script_layout(target: dict[str, object], saved: dict[str, object]) -> dict[str, int]:
     layouts = saved.get("script_layout", [])
     blocks = target.get("blocks")
     if not isinstance(layouts, list) or not isinstance(blocks, dict):
-        return 0
+        return {}
     positions: dict[str, list[dict[str, object]]] = defaultdict(list)
     unused: list[dict[str, object]] = []
     for layout in layouts:
@@ -86,7 +86,7 @@ def _restore_script_layout(target: dict[str, object], saved: dict[str, object]) 
             continue
         positions[json.dumps(layout["fingerprint"], sort_keys=True, separators=(",", ":"))].append(layout)
         unused.append(layout)
-    restored = 0
+    restored_orders: dict[str, int] = {}
     for block_id, block in blocks.items():
         if not isinstance(block, dict) or not block.get("topLevel"):
             continue
@@ -112,8 +112,10 @@ def _restore_script_layout(target: dict[str, object], saved: dict[str, object]) 
             unused.remove(position)
         block["x"] = position["x"]
         block["y"] = position["y"]
-        restored += 1
-    return restored
+        order = position.get("order")
+        if isinstance(order, int):
+            restored_orders[block_id] = order
+    return restored_orders
 
 
 def _restore_symbols(
@@ -205,13 +207,36 @@ def restore_layout(project: Path, sb3: Path) -> None:
             if not asset.is_file():
                 raise FileNotFoundError(f"preserved costume asset missing: {asset}")
             entries[md5ext] = asset.read_bytes()
-        _restore_symbols(target, saved, stage_symbols)
-        _restore_script_layout(target, saved)
+        # Do not replace the compiler's variable/list IDs here. Goboscript
+        # embeds them in both block fields and reporter-input primitives.
+        # Replacing only target maps makes compiled scripts read empty values,
+        # breaking cross-sprite state such as scroll_speed, level and gravity.
+        script_orders = _restore_script_layout(target, saved)
+        blocks = target.get("blocks")
+        if isinstance(blocks, dict) and script_orders:
+            # Object key order determines startup order for same-hat scripts.
+            target["blocks"] = dict(sorted(
+                blocks.items(),
+                key=lambda item: script_orders.get(item[0], len(blocks)),
+            ))
         _restore_orphan_blocks(target, saved)
         restored += 1
 
     if restored != len(original_targets):
         raise ValueError(f"restored {restored} of {len(original_targets)} original targets")
+
+    # The compiler uses source-file order; restore Scratch target order for
+    # deterministic layering and event scheduling without restoring blocks.
+    compiled_by_key = {
+        (target.get("isStage", False), target.get("name")): target
+        for target in compiled.get("targets", [])
+        if isinstance(target, dict)
+    }
+    compiled["targets"] = [
+        compiled_by_key[(saved["isStage"], saved["name"])]
+        for saved in original_targets
+        if isinstance(saved, dict) and (saved["isStage"], saved["name"]) in compiled_by_key
+    ]
 
     with tempfile.NamedTemporaryFile(delete=False, suffix=".sb3", dir=sb3.parent) as temp_file:
         temporary = Path(temp_file.name)

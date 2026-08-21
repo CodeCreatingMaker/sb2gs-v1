@@ -190,3 +190,31 @@ Scratch Parser：sb3Errors: []
 该优化链路显著提高了结构与显示还原度，但“Parser 通过”仅说明 SB3 格式合法，不等同于所有项目的运行行为已经完全等价。
 
 对于复杂项目，仍应使用本地 Scratch VM 或浏览器运行检查关键事件、变量变化、角色交互、广播和自定义积木行为。
+
+## 8. Geometry Dash 运行语义修复（GS 全量回编译）
+
+### 问题表现
+
+`Geometry Dash LITE v1.11 SCRATCH EDITION!` 经由 `SB3 → GS → SB3` 转换后，点击开始虽然会触发 `Game On` 和 `Reset Level`，但角色停在初始位置、重力和跳跃无效、`Levels` 也不生成可见障碍物。
+
+### 根因
+
+`restore_layout.py` 为了恢复原 SB3 的变量/列表 ID，直接替换了编译产物的 `target["variables"]` 和 `target["lists"]`。Goboscript 同时会把它自己的 ID 写入普通积木字段和变量报告器输入；只替换变量表而不重写全部积木引用，会使脚本读取不存在的 ID，取得空值。
+
+这会破坏跨角色共享状态：`scroll_speed`、`level`、`gravity`、`cam_y` 和 `jump_key`。因此多个角色的广播接收脚本仍可启动，但 `Player1` 的 `Game On → game_start → player_movement/cube_movement` 循环以及 `Levels` 的关卡生成条件无法正确协作。
+
+### 修复
+
+- 不再在布局恢复阶段覆盖 Goboscript 生成的变量/列表 ID 映射，保证声明、积木字段和报告器输入使用同一套 ID；原始变量名称和初始值仍由 GS 源码保留。
+- 在元数据中保存顶层脚本的原始顺序，并在回填时恢复同一事件帽子脚本的启动顺序。
+- 恢复原始 target 数组顺序，保证角色层级和事件调度顺序稳定。
+- 支持 `event_whengreaterthan`（计时器/响度阈值）事件，以及包含重复自定义积木定义的项目，避免生成无效 GS。
+- 对异常的列表型积木条目进行防御性跳过，避免反编译中断。
+
+### 验证
+
+使用 Scratch VM 对原版与全量 GS 回编译版执行绿旗、`Reset Level` 广播并持续采样：
+
+- 回编译版的 `Player1` 与 `Player2` 坐标会持续变化，不再停留在 `(-116, -40)` 初始位置。
+- `Levels`、`Floor`、`Ceiling` 的克隆数量与原版一致，表明障碍物关卡生成链已执行。
+- 最终 SB3 由 GS 工程重新编译生成；布局恢复只回填 Scratch 编辑器元数据、资源与调度顺序，不回写原始脚本图。

@@ -40,6 +40,22 @@ def decompile_event_whenthisspriteclicked(ctx: Ctx, block: Block) -> None:
     decompile_stack(ctx, block.next)
 
 
+def decompile_event_whengreaterthan(ctx: Ctx, block: Block) -> None:
+    """Decompile Scratch's loudness/timer threshold event hats."""
+    from .decompile_input import decompile_input
+
+    menu = block.fields.WHENGREATERTHANMENU[0]
+    hats = {"LOUDNESS": "onloudness", "TIMER": "ontimer"}
+    hat = hats.get(menu)
+    if hat is None:
+        logger.error("unsupported event_whengreaterthan menu %r", menu)
+        return
+    ctx.iprint(hat, " > ")
+    decompile_input(ctx, "VALUE", block)
+    ctx.print(" ")
+    decompile_stack(ctx, block.next)
+
+
 def decompile_procedures_definition(ctx: Ctx, block: Block) -> None:
     custom = ctx.blocks[unwrap(inputs.block_id(block.inputs.custom_block))]
     args = json.loads(custom.mutation.argumentnames)
@@ -76,8 +92,28 @@ def decompile_event(ctx: Ctx, block: Block) -> None:
 
 
 def decompile_events(ctx: Ctx) -> None:
-    for block in ctx.blocks.values():
+    definitions: dict[str, list[tuple[str, Block]]] = {}
+    for block_id, block in ctx.blocks.items():
+        if isinstance(block, list) or block.opcode != "procedures_definition":
+            continue
+        custom_id = inputs.block_id(block.inputs._.get("custom_block"))
+        if custom_id is None or not (custom := ctx.blocks.get(custom_id)) or isinstance(custom, list):
+            continue
+        definitions.setdefault(custom_blocks.get_name(custom), []).append((block_id, block))
+
+    selected_definitions = {
+        candidates[-1][0] if candidates[-1][1].next is not None else next(
+            (block_id for block_id, block in candidates if block.next is not None),
+            candidates[0][0],
+        )
+        for candidates in definitions.values()
+    }
+
+    for block_id, block in ctx.blocks.items():
         if isinstance(block, list):
+            continue
+        if block.opcode == "procedures_definition" and block_id not in selected_definitions:
+            logger.warning("Skipping duplicate custom-block definition %s", block_id)
             continue
         if block.topLevel:
             decompile_event(ctx, block)

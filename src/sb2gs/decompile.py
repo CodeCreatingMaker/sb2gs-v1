@@ -84,7 +84,8 @@ def _orphan_blocks(target: JSONObject) -> dict[str, object]:
     block_ids = set(blocks)
     roots = [
         block_id for block_id, block in blocks.items()
-        if block._.get("topLevel")
+        if isinstance(block, JSONObject)
+        and block._.get("topLevel")
         and block._.get("parent") is None
         and block.opcode not in _SCRIPT_HAT_OPCODES
     ]
@@ -92,7 +93,7 @@ def _orphan_blocks(target: JSONObject) -> dict[str, object]:
     pending = roots[:]
     while pending:
         block_id = pending.pop()
-        if block_id in required or block_id not in blocks:
+        if block_id in required or block_id not in blocks or not isinstance(blocks[block_id], JSONObject):
             continue
         required.add(block_id)
         pending.extend(_block_references(blocks[block_id], block_ids) - required)
@@ -128,18 +129,24 @@ def _script_fingerprint(block_id: str, blocks: dict[str, object]) -> object:
 def _script_layout(target: JSONObject) -> list[dict[str, object]]:
     blocks = target.blocks._
     layouts: list[dict[str, object]] = []
-    for block_id, block in blocks.items():
-        if not block._.get("topLevel"):
+    for order, (block_id, block) in enumerate(blocks.items()):
+        if not isinstance(block, JSONObject) or not block._.get("topLevel"):
             continue
         layouts.append({
             "fingerprint": _script_fingerprint(block_id, blocks),
             "x": block._.get("x", 0),
             "y": block._.get("y", 0),
+            "order": order,
         })
     return layouts
 
 
-def _write_sb3_metadata(project: JSONObject, assets_path: Path, output: Path) -> None:
+def _write_sb3_metadata(
+    project: JSONObject,
+    assets_path: Path,
+    output: Path,
+    asset_names: list[str],
+) -> None:
     """Preserve Scratch-only layout and costume data lost by Goboscript.
 
     Goboscript source has no representation for costume rotation centres.  Keep
@@ -167,10 +174,6 @@ def _write_sb3_metadata(project: JSONObject, assets_path: Path, output: Path) ->
                 for symbol_id, value in target.lists._.items()
             },
         }
-        for costume in target.costumes:
-            source = assets_path.joinpath(costume.md5ext)
-            if source.is_file():
-                shutil.copy2(source, preserved_assets.joinpath(costume.md5ext))
         targets.append({
             "name": target.name,
             "isStage": target.isStage,
@@ -183,12 +186,20 @@ def _write_sb3_metadata(project: JSONObject, assets_path: Path, output: Path) ->
             "script_layout": _script_layout(target),
         })
     metadata = {
-        "format": 5,
+        "format": 6,
+        "original_project": _plain(project),
+        "original_asset_names": asset_names,
         "targets": targets,
         # Variable/list monitor placement and appearance are project-level
         # Scratch metadata and have no Goboscript equivalent.
         "monitors": _plain(project.monitors),
     }
+    for asset_name in asset_names:
+        source = assets_path.joinpath(asset_name)
+        destination = preserved_assets.joinpath(asset_name)
+        if source.is_file():
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, destination)
     with output.joinpath("sb3_layout_metadata.json").open("w", encoding="utf-8") as file:
         json.dump(metadata, file, ensure_ascii=False, indent=2)
 
@@ -199,12 +210,13 @@ def decompile(input: Path, output: Path) -> None:
     output.mkdir(parents=True, exist_ok=True)
     with ZipFile(input) as zf, zf.open("project.json") as f:
         project = json.load(f, object_hook=JSONObject)
+        asset_names = [file.filename for file in zf.filelist if file.filename != "project.json"]
         for file in zf.filelist:
             if file.filename != "project.json":
                 zf.extract(file, assets_path)
     stage = next(target for target in project.targets if target.isStage)
     sprites = [target for target in project.targets if not target.isStage]
-    _write_sb3_metadata(project, assets_path, output)
+    _write_sb3_metadata(project, assets_path, output, asset_names)
 
     ctx = Ctx(stage)
     with output.joinpath("stage.gs").open("w") as file:
