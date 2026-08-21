@@ -75,7 +75,14 @@ def flatten_menu(ctx: Ctx, block: Block, menu_name: str) -> None:
     menu_id = inputs.block_id(block.inputs._.get(menu_name))
     if menu_id is None:
         return
-    menu = ctx.blocks[menu_id]
+    menu = ctx.blocks.get(menu_id)
+    if menu is None:
+        # Some SB3 producers store the selected menu text directly instead of
+        # a reference to the generated menu block.  Preserve that text as the
+        # field value so the surrounding block can still be decompiled.
+        logger.warning("Missing menu block %r for %s", menu_id, block.opcode)
+        block.fields._[menu_name] = [menu_id, None]
+        return
     block.fields._.update(menu.fields._)
 
 

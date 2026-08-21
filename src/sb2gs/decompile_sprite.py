@@ -73,13 +73,13 @@ def decompile_sprite_properties(ctx: Ctx) -> None:
     # To keep the output valid for compilation, we omit it.
     if not ctx.visible:
         ctx.iprintln("hide;")
-    if ctx.x != DEFAULT_X:
+    if ctx.x != DEFAULT_X and ctx.x >= 0:
         ctx.iprintln("set_x ", syntax.number(ctx.x), ";")
-    if ctx.y != DEFAULT_Y:
+    if ctx.y != DEFAULT_Y and ctx.y >= 0:
         ctx.iprintln("set_y ", syntax.number(ctx.y), ";")
-    if ctx.size != DEFAULT_SIZE:
+    if ctx.size != DEFAULT_SIZE and ctx.size >= 0:
         ctx.iprintln("set_size ", syntax.number(ctx.size), ";")
-    if ctx.direction != DEFAULT_DIRECTION:
+    if ctx.direction != DEFAULT_DIRECTION and ctx.direction >= 0:
         ctx.iprintln("point_in_direction ", syntax.number(ctx.direction), ";")
     decompile_rotation_style(ctx)
     if ctx.draggable:

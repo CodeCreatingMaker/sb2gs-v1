@@ -139,6 +139,14 @@ def number(value: float) -> str:
     return json.dumps(value)
 
 
+def number_expr(value: float) -> str:
+    """Return a numeric expression accepted by Goboscript 3."""
+    literal = number(value)
+    if literal.startswith("-"):
+        return f"0 - {literal[1:]}"
+    return literal
+
+
 def is_goboscript_literal(text: str) -> bool:
     with contextlib.suppress(json.JSONDecodeError):
         parsed = json.loads(text)
@@ -148,5 +156,10 @@ def is_goboscript_literal(text: str) -> bool:
 
 def value(text: str) -> str:
     if is_goboscript_literal(text):
+        # Scratch stores negative number literals as strings (for example "-161").
+        # Goboscript 3 parses the minus sign as an operator rather than part of a
+        # literal, so emit an equivalent expression that it can compile.
+        if text.startswith("-"):
+            return f"0 - {text[1:]}"
         return text
     return string(text)
