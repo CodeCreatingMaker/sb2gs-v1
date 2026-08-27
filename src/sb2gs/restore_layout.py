@@ -154,6 +154,44 @@ def _restore_symbols(
                 fields[field_name] = [original["name"], original["id"]]
 
 
+def _compiled_symbol_ids(
+    compiled_target: dict[str, object], saved_target: dict[str, object]
+) -> dict[str, str]:
+    """Map original variable/list IDs to the IDs emitted by Goboscript.
+
+    Identifier cleanup can rename a variable (for example a non-ASCII name to
+    ``_``), and Goboscript uses that cleaned identifier as its generated ID.
+    Blocks intentionally retain the generated IDs, but monitor records must
+    be updated as well or they display a stale value after restoration.
+    """
+    result: dict[str, str] = {}
+    saved_symbols = saved_target.get("symbols", {})
+    if not isinstance(saved_symbols, dict):
+        return result
+    for kind in ("variables", "lists"):
+        symbols = saved_symbols.get(kind, {})
+        compiled = compiled_target.get(kind, {})
+        if not isinstance(symbols, dict) or not isinstance(compiled, dict):
+            continue
+        for cleaned_name, original in symbols.items():
+            if not isinstance(cleaned_name, str) or not isinstance(original, dict):
+                continue
+            original_id = original.get("id")
+            if not isinstance(original_id, str):
+                continue
+            compiled_id = next(
+                (
+                    item_id for item_id, item in compiled.items()
+                    if item_id == cleaned_name
+                    or (isinstance(item, list) and item and item[0] == cleaned_name)
+                ),
+                None,
+            )
+            if isinstance(compiled_id, str):
+                result[original_id] = compiled_id
+    return result
+
+
 def restore_layout(project: Path, sb3: Path) -> None:
     """Restore target properties, original costumes, and costume asset bytes."""
     metadata = _read_metadata(project)
@@ -168,10 +206,6 @@ def restore_layout(project: Path, sb3: Path) -> None:
             if info.filename != "project.json"
         }
         compiled = json.loads(source.read("project.json"))
-
-    monitors = metadata.get("monitors")
-    if isinstance(monitors, list):
-        compiled["monitors"] = monitors
 
     original_targets = metadata["targets"]
     assert isinstance(original_targets, list)
@@ -237,6 +271,38 @@ def restore_layout(project: Path, sb3: Path) -> None:
         for saved in original_targets
         if isinstance(saved, dict) and (saved["isStage"], saved["name"]) in compiled_by_key
     ]
+
+    monitors = metadata.get("monitors")
+    if isinstance(monitors, list):
+        symbol_ids: dict[str, str] = {}
+        for saved in original_targets:
+            if not isinstance(saved, dict):
+                continue
+            target = compiled_by_key.get((saved["isStage"], saved["name"]))
+            if isinstance(target, dict):
+                symbol_ids.update(_compiled_symbol_ids(target, saved))
+        compiled["monitors"] = [
+            {**monitor, "id": symbol_ids.get(monitor.get("id"), monitor.get("id"))}
+            if isinstance(monitor, dict)
+            else monitor
+            for monitor in monitors
+        ]
+
+    # The compiler initially writes assets referenced by its generated
+    # costumes. Restoring the original costume metadata can change those
+    # md5ext names, leaving generated files orphaned in the archive. Keep
+    # precisely the resources referenced by the final project instead.
+    referenced_assets: set[str] = set()
+    for target in compiled["targets"]:
+        if not isinstance(target, dict):
+            continue
+        for asset in [*target.get("costumes", []), *target.get("sounds", [])]:
+            if isinstance(asset, dict) and isinstance(asset.get("md5ext"), str):
+                referenced_assets.add(asset["md5ext"])
+    missing_assets = referenced_assets.difference(entries)
+    if missing_assets:
+        raise FileNotFoundError(f"restored asset missing from archive: {sorted(missing_assets)[0]}")
+    entries = {name: content for name, content in entries.items() if name in referenced_assets}
 
     with tempfile.NamedTemporaryFile(delete=False, suffix=".sb3", dir=sb3.parent) as temp_file:
         temporary = Path(temp_file.name)
